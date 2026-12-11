@@ -153,6 +153,23 @@ class PostgresAuthorizer:
                     """
                 )
                 row = cursor.fetchone()
+                # Build a separate query only on servers that recognize MAINTAIN.
+                if conn.info.server_version >= 170000:
+                    cursor.execute(
+                        """
+                        SELECT EXISTS (
+                            SELECT 1 FROM pg_class c
+                            JOIN pg_namespace n ON n.oid = c.relnamespace
+                            WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+                              AND n.nspname !~ '^pg_'
+                              AND n.nspname <> 'information_schema'
+                              AND has_table_privilege(current_user, c.oid, 'MAINTAIN')
+                        )
+                        """
+                    )
+                    maintenance = cursor.fetchone()
+                    if maintenance is None or maintenance[0] is not False:
+                        raise RuntimeError("Unintended MAINTAIN privilege")
         if (
             row is None
             or row[0] != self.settings.database_name

@@ -65,6 +65,7 @@ def effective_parameters():
 def fake_connection_info(params=None):
     params = effective_parameters() if params is None else params
     return SimpleNamespace(
+        server_version=160000,
         host=params.get("host", ""),
         port=int(params.get("port", "5432")),
         dbname=params.get("dbname", ""),
@@ -454,3 +455,49 @@ def test_non_tls_connection_is_rejected_before_sql(monkeypatch):
     )
     with pytest.raises(RuntimeError, match="Effective"):
         PostgresAuthorizer(settings()).verify_identity()
+
+
+@pytest.mark.parametrize(
+    "version,maintain",
+    [(160000, False), (170000, False), (180000, False), (170000, True), (180000, True)],
+)
+def test_maintain_check_is_version_compatible(monkeypatch, version, maintain):
+    calls = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, sql):
+            calls.append(sql)
+
+        def fetchone(self):
+            return (maintain,) if "'MAINTAIN'" in calls[-1] else safe_identity_row()
+
+    class Connection:
+        pgconn = SimpleNamespace(ssl_in_use=True)
+        info = fake_connection_info()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def cursor(self):
+            return Cursor()
+
+    Connection.info.server_version = version
+    monkeypatch.setattr(
+        "benchmarks.download_architecture.hosted_adapters.psycopg.connect",
+        lambda **_kw: Connection(),
+    )
+    if maintain:
+        with pytest.raises(RuntimeError, match="MAINTAIN"):
+            PostgresAuthorizer(settings()).verify_identity()
+    else:
+        PostgresAuthorizer(settings()).verify_identity()
+    assert sum("'MAINTAIN'" in sql for sql in calls) == int(version >= 170000)

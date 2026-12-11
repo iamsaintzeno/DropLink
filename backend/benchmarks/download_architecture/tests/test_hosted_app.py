@@ -771,3 +771,54 @@ def test_candidate_a_expiry_endpoint_signing_failure_is_safe_and_not_retried():
         assert app.state.expiry_attempts["a"] == 1
         assert app.state.admission.total == 2
         assert app.state.admission.active == 0
+
+
+def test_hosted_sampler_auth_reset_and_lifespan_shutdown(monkeypatch):
+    import benchmarks.download_architecture.hosted_app as module
+
+    tasks = []
+    original = module.ProcessSampler.start
+
+    def start(sampler):
+        task = original(sampler)
+        tasks.append(task)
+        return task
+
+    monkeypatch.setattr(module.ProcessSampler, "start", start)
+
+    async def scenario():
+        app = create_hosted_app(
+            settings=config(), authorizer=FakeAuthorizer(), storage=FakeStorage()
+        )
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                assert (await client.get("/__benchmark__/process")).status_code == 401
+                assert (
+                    await client.post("/__benchmark__/process/reset")
+                ).status_code == 401
+                headers = {
+                    "Authorization": "Bearer auth-secret",
+                    "X-Benchmark-Run-ID": "00000000-0000-4000-8000-000000000001",
+                }
+                assert (
+                    await client.post("/__benchmark__/process/reset", headers=headers)
+                ).status_code == 200
+                response = await client.get("/__benchmark__/process", headers=headers)
+                assert response.status_code == 200
+                body = response.json()
+                assert body["baseline_rss_bytes"] > 0
+                assert body["sampling_interval_seconds"] == 0.05
+                assert body["peak_kind"] == "sampled_process_rss_not_absolute_maximum"
+                reservation = await app.state.budget.reserve(
+                    "b", headers["X-Benchmark-Run-ID"]
+                )
+                assert (
+                    await client.post("/__benchmark__/process/reset", headers=headers)
+                ).status_code == 409
+                await reservation.release()
+                assert not tasks[0].done()
+        assert tasks[0].done() and tasks[0].cancelled()
+
+    asyncio.run(scenario())

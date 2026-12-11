@@ -21,6 +21,7 @@ from .hosted_adapters import (
     verify_fixture_metadata,
 )
 from .hosted_config import HostedSettings
+from .process_metrics import ProcessSampler, container_limits
 
 CHUNK_BYTES = 64 * 1024
 MAX_DOWNLOADS_PER_CANDIDATE = 26
@@ -281,9 +282,19 @@ def create_hosted_app(
         )
         app.state.owns_storage = storage is None
         app.state.owns_upstream = upstream_client is None
+        sampler_task = None
+        app.state.process_sampler = ProcessSampler()
+        app.state.container_limits = container_limits()
         try:
+            sampler_task = app.state.process_sampler.start()
             yield
         finally:
+            if sampler_task is not None:
+                sampler_task.cancel()
+                try:
+                    await sampler_task
+                except asyncio.CancelledError:
+                    pass
             if app.state.owns_upstream:
                 await app.state.upstream_client.aclose()
             if app.state.owns_storage:
@@ -436,6 +447,26 @@ def create_hosted_app(
         if timing is None:
             raise HTTPException(404, "Unknown benchmark request")
         return asdict(timing)
+
+    @app.get("/__benchmark__/process", dependencies=auth)
+    async def process_snapshot(request: Request) -> dict[str, object]:
+        return {
+            **request.app.state.process_sampler.snapshot(),
+            "container_limits": request.app.state.container_limits,
+            "peak_kind": "sampled_process_rss_not_absolute_maximum",
+        }
+
+    @app.post("/__benchmark__/process/reset", dependencies=auth)
+    async def reset_process_snapshot(request: Request) -> dict[str, object]:
+        await request.app.state.run_gate.claim(
+            request.headers.get("x-benchmark-run-id")
+        )
+        budgets = (request.app.state.budget, request.app.state.expiry_budget_b)
+        if any(any(budget.in_flight.values()) for budget in budgets):
+            raise HTTPException(
+                409, "Cannot reset metrics during an active gateway stream"
+            )
+        return request.app.state.process_sampler.reset()
 
     @app.get("/__benchmark__/budget", dependencies=auth)
     async def budget_snapshot(request: Request) -> dict[str, object]:

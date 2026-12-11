@@ -5,6 +5,7 @@ import ctypes
 import os
 import time
 from ctypes import wintypes
+from pathlib import Path, PurePosixPath
 
 
 def current_rss_bytes() -> int:
@@ -86,11 +87,73 @@ class ProcessSampler:
     def snapshot(self) -> dict[str, int | float]:
         current = current_rss_bytes()
         self.peak_rss_bytes = max(self.peak_rss_bytes, current)
+        elapsed = time.perf_counter() - self._started_at
+        cpu = time.process_time() - self._cpu_baseline
         return {
             "baseline_rss_bytes": self.baseline_rss_bytes,
             "current_rss_bytes": current,
             "peak_rss_bytes": self.peak_rss_bytes,
             "rss_growth_bytes": max(0, self.peak_rss_bytes - self.baseline_rss_bytes),
-            "process_cpu_seconds": time.process_time() - self._cpu_baseline,
-            "elapsed_seconds": time.perf_counter() - self._started_at,
+            "process_cpu_seconds": cpu,
+            "elapsed_seconds": elapsed,
+            "process_cpu_percent_one_core": 100 * cpu / elapsed if elapsed > 0 else 0,
+            "sampling_interval_seconds": self.interval_seconds,
         }
+
+
+def container_limits() -> dict[str, object]:
+    """Best-effort cgroup v2 limits; unknown stays null, never host RAM/CPU."""
+    result: dict[str, object] = {
+        "source": "unknown",
+        "memory_limit_bytes": None,
+        "cpu_quota_cores": None,
+        "cpu_affinity_count": None,
+    }
+    if hasattr(os, "sched_getaffinity"):
+        try:
+            result["cpu_affinity_count"] = len(os.sched_getaffinity(0))
+        except OSError:
+            pass
+    try:
+        member = next(
+            line[3:]
+            for line in Path("/proc/self/cgroup").read_text().splitlines()
+            if line.startswith("0::")
+        )
+        if ".." in PurePosixPath(member).parts:
+            return result
+        for line in Path("/proc/self/mountinfo").read_text().splitlines():
+            if " - cgroup2 " not in line:
+                continue
+            fields = line.split()
+            root, mount = PurePosixPath(fields[3]), PurePosixPath(fields[4])
+            # Escaped mount paths are left unknown rather than misinterpreted.
+            if "\\" in str(root) + str(mount):
+                continue
+            relative = PurePosixPath(member).relative_to(root)
+            current = mount / relative
+            memory, cpu = [], []
+            for _ in range(64):
+                try:
+                    value = Path(str(current / "memory.max")).read_text().strip()
+                    if value != "max":
+                        memory.append(int(value))
+                    quota, period = Path(str(current / "cpu.max")).read_text().split()
+                    if quota != "max" and int(period) > 0:
+                        cpu.append(int(quota) / int(period))
+                except (OSError, ValueError):
+                    pass
+                if current == mount:
+                    break
+                current = current.parent
+            else:
+                return result
+            result.update(
+                source="cgroup_v2_visible_hierarchy",
+                memory_limit_bytes=min(memory) if memory else None,
+                cpu_quota_cores=min(cpu) if cpu else None,
+            )
+            break
+    except (OSError, ValueError, StopIteration):
+        pass
+    return result

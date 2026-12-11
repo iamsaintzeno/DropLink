@@ -277,3 +277,88 @@ successful reservation changes counters. A concurrency/budget rejection consumes
 no download attempt or reserved bytes, while its general request admission still
 counts. Once reserved, signing/streaming failure or cancellation retains the
 attempt and byte consumption; only its concurrency slot is released.
+
+
+## Milestone 3.2 resource measurement and hosted preparation
+
+The hosted service starts the existing ProcessSampler after identity validation
+and stops/awaits its task on lifespan shutdown. It keeps only running totals
+and a sampled peak, not a time-series history. Authenticated GET
+`/__benchmark__/process` reports baseline/current/peak process RSS, growth
+(max(0, sampled peak - baseline)), process CPU seconds, elapsed wall seconds,
+CPU utilization (`100 * process CPU seconds / elapsed wall seconds`, one-core
+basis), and the 0.05-second sampling interval. CPU utilization can exceed 100%
+with parallel CPU use and is not the container's CPU allocation. Measurement
+includes sampler/request overhead and any other work in the same process.
+The sampled RSS peak is not an absolute memory maximum: brief peaks can be
+missed. Local mock timings/resources do not predict hosted throughput.
+
+Authenticated POST `/__benchmark__/process/reset`, with the admitted run ID,
+sets a fresh baseline between candidate sweeps; it refuses resets while gateway
+streams are active. Reset once before each candidate and fetch the snapshot
+after its final download. Candidate A direct downloads cannot be observed by
+the server, so the trusted operator must wait for the client sweep to finish
+before resetting. These operational requests consume general request admission,
+but not download attempts. Four added resource requests leave the unchanged
+104-request main sweep within the 120-request rolling-minute allowance.
+
+Container limits are best effort. Linux cgroup v2 membership/mount information
+is used to report the tightest visible ancestor memory limit and CPU quota
+(quota/period, in cores). CPU affinity count is separately reported where
+available; it is not a guaranteed CPU allocation. Unsupported cgroup v1,
+missing/malformed files and invisible host ancestor limits remain unknown.
+A null limit does not mean unlimited. Limits are captured once at startup;
+recheck after changing service allocation. No Render allocation is inferred
+from development-machine measurements.
+
+On PostgreSQL 17+, startup runs a separate read-only MAINTAIN privilege inquiry;
+older servers never receive that privilege keyword. Existing comma-separated
+privilege arguments retain ANY semantics. Direct/indirect role memberships
+remain disallowed by the existing guard. Real server/version/role compatibility
+still requires hosted verification; mocks are not PostgreSQL execution evidence.
+
+### Dedicated source-checkout deployment contract
+
+- Service root: `backend`, retaining the complete source checkout.
+- Build: `python -m pip install .`
+- Start: `python -m uvicorn benchmarks.download_architecture.hosted_app:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log`
+- Runtime: Python >=3.11,<4 per pyproject; local verification uses the installed
+  interpreter. Select and verify the dedicated service's exact runtime later.
+- Exactly one instance and one worker. No reload, app.main import or cleanup worker.
+- Set only the dedicated benchmark variables listed in the configuration contract,
+  including DATABASE_ROLE. No production fallback, ambient PG* options or secrets
+  in commands. Every application endpoint requires benchmark bearer authentication.
+- Startup checks database target/TLS/role privileges, project key identity and
+  private benchmark bucket before measurement or downloads are served.
+
+Setuptools still discovers only app*. The benchmark is imported from the service
+root's source checkout, not from the installed production wheel. Local import and
+mocked lifespan tests demonstrate that path; the real Render build/start and
+identity checks remain unverified. Do not point this service at production.
+
+One complete A/B sweep transfers 2.6 GB of fixture payload from Supabase and
+1.3 GB from Render for Candidate B. Separate expiry checks add 0.1 GB Supabase
+and 0.05 GB Render payload. Three 50,000,000-byte fixtures occupy 150 MB before
+provider overhead. Headers, failed partial attempts and signed-URL replay can
+add egress; counters do not globally cap provider traffic.
+
+Before hosted preparation: obtain owner approval separately for provisioning,
+deployment, hosted checks and exact fixture cleanup. Verify dedicated project,
+private bucket limits, minimal read-only role/MAINTAIN behavior, TLS trust,
+fixture checksums, exact Render root/runtime/commands/instance count, and current
+free-tier storage/egress headroom. Record the expected target and project identity.
+No fixture provisioning or cleanup is performed by the benchmark app.
+
+Abort a run on identity/auth/checksum mismatch, any failed/partial download,
+unexpected redirect, exhausted request/byte budget, multiple workers/runs,
+unknown or inadequate approved quota headroom, unacceptable measured memory/CPU,
+or a service restart/sleep that invalidates the measurement. Do not retry a
+failed sweep automatically. Record resource thresholds during hosted preflight;
+this milestone does not invent Render capacity or production pass/fail thresholds.
+
+Operational kill switch: stop the trusted load client, then suspend/stop the
+dedicated benchmark service in Render. Set DROPLINK_BENCHMARK_ENABLED=false before
+any restart (configuration is read at startup). Already-issued direct signed URLs
+remain bearer capabilities until their own expiry; stopping Render does not revoke
+them or stop an already-open direct Storage download. Account for that residual
+traffic. Fixture deletion requires separate explicit approval and exact scoping.
