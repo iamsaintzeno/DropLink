@@ -2,9 +2,10 @@
 
 Temporary PC-to-phone file sharing without accounts. Select files on a PC, get a QR code and short code, then open the transfer on a phone and download the files before expiry.
 
-> **Project status:** The product behavior below is the intended design. Only the
-> local Phase 1 scaffold is implemented and tested; transfer features, provider
-> integrations, and deployment are not implemented or verified.
+> **Project status:** Phase 3 database and private-Storage foundations are
+> implemented locally. Unit tests pass; migrations and provider behavior have not
+> been verified against the hosted development project. Transfer endpoints,
+> frontend/API integration, and deployment are not implemented.
 
 ## Product goals
 
@@ -21,8 +22,9 @@ Temporary PC-to-phone file sharing without accounts. Select files on a PC, get a
 - [x] Repository scaffold created
 - [x] Local frontend starts
 - [x] Local API starts
+- [x] Phase 3 schema, repositories, cleanup worker, and Storage helpers implemented
 - [ ] Database migrations apply
-- [ ] Object storage integration works
+- [ ] Hosted Storage integration and signed-URL deletion behavior verified
 - [ ] Create transfer works end-to-end
 - [ ] Phone download works end-to-end
 - [ ] Expiry and delete verified
@@ -47,15 +49,19 @@ droplink/
 ├── README.md
 ├── .gitignore
 ├── .env.example
-├── frontend/   # React + Vite + TypeScript
-└── backend/    # Python + FastAPI
+├── frontend/       # React + Vite + TypeScript
+└── backend/
+    ├── app/        # FastAPI, repositories, cleanup, Storage helpers
+    ├── migrations/ # Versioned PostgreSQL SQL
+    └── tests/
 ```
 
 ## Local development
 
-The Phase 1 scaffold uses no database, Supabase project, credentials, or deployment
-configuration. `/healthz` is a process-level liveness check only; it does not check
-database or storage readiness.
+The frontend remains a local prototype. The backend can run without provider
+configuration; in that case its cleanup worker is disabled and `/healthz` remains a
+process-level liveness check, not a database or Storage readiness check. Phase 3
+does not add transfer endpoints or connect the frontend to the API.
 
 ### Frontend
 
@@ -89,10 +95,29 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-Start the local API from `backend/`:
+Copy the root `.env.example` to `.env` and set backend values locally before enabling
+the cleanup worker. Use the Supabase Session Pooler for runtime `DATABASE_URL`;
+`SUPABASE_STORAGE_BUCKET` must be `droplink-files`. Keep the service-role key
+backend-only. Apply migrations explicitly from `backend/` using
+`MIGRATIONS_DATABASE_URL` (prefer a direct connection when reachable, otherwise a
+compatible Supabase connection) or `DATABASE_URL`. Set the chosen value in your
+PowerShell process before running:
 
 ```powershell
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+python -m app.migration_runner up
+```
+
+The migration runner uses versioned SQL, checksums, and a transaction. Rollback is
+explicit and refuses to remove DropLink data or a managed bucket containing objects:
+
+```powershell
+python -m app.migration_runner down
+```
+
+Start the local API from `backend/`, loading the root `.env` if used:
+
+```powershell
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --env-file ..\.env
 ```
 
 In another terminal, run the backend checks from `backend/`:
@@ -102,6 +127,16 @@ python -m ruff check .
 python -m ruff format --check .
 python -m pytest
 ```
+
+The default test run needs no Supabase credentials. Hosted integration tests are
+opt-in and restricted by checks to the separately hosted `droplink-dev` project.
+Set `DROPLINK_RUN_SUPABASE_INTEGRATION=1` and provide
+`DROPLINK_TEST_PROJECT_NAME`, `DROPLINK_TEST_PROJECT_REF`,
+`DROPLINK_TEST_DATABASE_URL`, `DROPLINK_TEST_SUPABASE_URL`,
+`DROPLINK_TEST_SERVICE_ROLE_KEY`, and `DROPLINK_TEST_STORAGE_BUCKET` in the local
+test process. Set `DROPLINK_TEST_ALLOW_EMPTY_ROLLBACK=1` only to exercise rollback;
+that test skips if the development schema or bucket is nonempty. Never use
+production credentials for these tests.
 
 The liveness endpoint is `http://127.0.0.1:8000/healthz` and returns
 `{"status":"ok"}`.

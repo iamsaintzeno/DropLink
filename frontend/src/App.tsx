@@ -93,6 +93,11 @@ function Header({
   dark?: boolean;
   active: 'send' | 'receive';
 }) {
+  const exploreMenu = useRef<HTMLDetailsElement>(null);
+  const closeExploreMenu = () => {
+    if (exploreMenu.current) exploreMenu.current.open = false;
+  };
+
   return (
     <header className={`header ${dark ? 'dark' : ''}`}>
       <a className="brand" href="/send" aria-label="DropLink home">
@@ -112,8 +117,53 @@ function Header({
           RECEIVE <span>PHONE → PC</span>
         </a>
       </nav>
+      <details className="explore-menu" ref={exploreMenu}>
+        <summary aria-label="Explore menu">
+          <span className="explore-label">Explore</span>
+          <span className="explore-icon" aria-hidden="true">
+            ⋯
+          </span>
+        </summary>
+        <nav className="explore-panel" aria-label="Explore">
+          <a href="/send#droplink" onClick={closeExploreMenu}>
+            DropLink?
+          </a>
+          <a href="/send#faq" onClick={closeExploreMenu}>
+            FAQ
+          </a>
+          <a
+            href="https://github.com/iamsaintzeno"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={closeExploreMenu}
+          >
+            Developer <span aria-hidden="true">↗</span>
+          </a>
+          <details className="reach-out-menu">
+            <summary>Reach Out me</summary>
+            <div className="reach-out-panel">
+              <a
+                href="https://x.com/RushiSurose"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={closeExploreMenu}
+              >
+                X (Twitter) <span aria-hidden="true">↗</span>
+              </a>
+              <a
+                href="https://www.linkedin.com/in/rushikesh-surose-44a651391/"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={closeExploreMenu}
+              >
+                LinkedIn <span aria-hidden="true">↗</span>
+              </a>
+            </div>
+          </details>
+        </nav>
+      </details>
       <span className="header-note">
-        NO ACCOUNT · ACCESS EXPIRES IN 30 MINUTES
+        NO ACCOUNT · ACCESS EXPIRES IN 2 HOURS
       </span>
     </header>
   );
@@ -349,20 +399,23 @@ function Sender({
                   </h1>
                 ) : (
                   <h1 className="landing-headline">
-                    Your files. Either way.
-                    <br />
+                    <span className="hero-overline">
+                      Your files. Either way.
+                    </span>
+                    <span className="hero-line">Two points.</span>
+                    <span className="hero-line">One line.</span>
+                    <span className="hero-line hero-accent">Two hours.</span>
                     <span className="direction-line">
                       Phone <b>↔</b> Computer.
                     </span>
-                    <br />
-                    <em>No account. Access expires in 30 minutes.</em>
+                    <em>No account. Access expires in 2 hours.</em>
                   </h1>
                 )}
                 {!files.length && (
                   <div className="spec-legend">
                     <span>10 FILES MAX</span>
                     <span>50 MB TOTAL</span>
-                    <span>30 MIN LIFE</span>
+                    <span>2 HR ACCESS</span>
                   </div>
                 )}
                 {files.length > 0 && (
@@ -558,6 +611,7 @@ function Sender({
             />
           )}
         </main>
+        {!ready && files.length === 0 && <LandingDetails />}
         <PrototypeFooter
           motionEnabled={motionEnabled}
           onToggleMotion={onToggleMotion}
@@ -565,6 +619,105 @@ function Sender({
       </div>
       <Rail onSelect={setRailState} />
     </div>
+  );
+}
+
+function LandingDetails() {
+  return (
+    <section
+      className="landing-details"
+      aria-label="DropLink information and FAQs"
+    >
+      <div className="landing-section-head">
+        <div className="droplink-info" id="droplink">
+          <div className="droplink-info-heading">
+            <p className="eyebrow">DropLink?</p>
+            <h2>So, what&apos;s DropLink?</h2>
+          </div>
+          <div className="droplink-info-copy">
+            <h3>Your shortcut between devices.</h3>
+            <p>
+              Move files between your phone and computer, in either direction.
+              No account, no cables, no unnecessary steps.
+            </p>
+            <ul className="droplink-labels" aria-label="DropLink at a glance">
+              <li>PHONE ↔ COMPUTER</li>
+              <li>NO ACCOUNT</li>
+              <li>2-HOUR ACCESS</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div className="feature-grid">
+        <article className="feature-card">
+          <span className="feature-icon" aria-hidden="true">
+            ↔
+          </span>
+          <h3>Either direction</h3>
+          <p>Send and receive are both part of the same simple handoff.</p>
+        </article>
+        <article className="feature-card">
+          <span className="feature-icon" aria-hidden="true">
+            ⌁
+          </span>
+          <h3>A short-lived link</h3>
+          <p>The product is designed around a two-hour transfer window.</p>
+        </article>
+        <article className="feature-card">
+          <span className="feature-icon" aria-hidden="true">
+            10
+          </span>
+          <h3>Small by design</h3>
+          <p>Current selection preview: up to 10 files and 50 MB total.</p>
+        </article>
+      </div>
+      <div className="prototype-note">
+        <span className="prototype-dot" aria-hidden="true" />
+        <p>
+          <strong>Prototype preview.</strong> File selection and validation run
+          in this browser. Uploads, code lookups and downloads are not
+          connected.
+        </p>
+      </div>
+      <section className="faq-section" id="faq" aria-labelledby="faq-title">
+        <div className="faq-intro">
+          <p className="eyebrow">GOOD TO KNOW</p>
+          <h2 id="faq-title">A few clear answers.</h2>
+        </div>
+        <div className="faq-list">
+          <details>
+            <summary>Does this preview upload my files?</summary>
+            <p>
+              No. Files stay in the current browser session; nothing is
+              uploaded.
+            </p>
+          </details>
+          <details>
+            <summary>Can I use a code to retrieve a real transfer?</summary>
+            <p>
+              Not yet. The receiver preview checks code format and shows sample
+              states, but it does not contact a transfer service.
+            </p>
+          </details>
+          <details>
+            <summary>What do the limits mean here?</summary>
+            <p>
+              This preview checks up to 10 selected files and 50 MB total in
+              your browser. Server validation is not connected in this phase.
+            </p>
+          </details>
+        </div>
+      </section>
+      <footer className="landing-footer">
+        <a className="landing-footer-brand" href="/send">
+          DropLink <span>↗</span>
+        </a>
+        <p>Two points. One line. Two hours.</p>
+        <a href="/receive">
+          Go to Receive <span aria-hidden="true">→</span>
+        </a>
+      </footer>
+    </section>
   );
 }
 
@@ -671,7 +824,7 @@ function ReadyView({
   const [copied, setCopied] = useState('');
   const expired = state === 'expired' || state === 'deleted';
   const [seconds, setSeconds] = useState(
-    state === 'expiring' ? 240 : 29 * 60 + 41,
+    state === 'expiring' ? 240 : 119 * 60 + 41,
   );
   useEffect(() => {
     if (state !== 'ready' && state !== 'connected' && state !== 'expiring')
@@ -722,7 +875,7 @@ function ReadyView({
           <p>
             {state === 'deleted'
               ? 'The link no longer works.'
-              : 'Access closed after 30 minutes.'}
+              : 'Access closed after 2 hours.'}
           </p>
           <button className="primary-button" onClick={reset}>
             NEW TRANSFER
@@ -795,11 +948,11 @@ function ReadyView({
           </div>
           <div className="expiry-ruler">
             <div className="ruler-bar">
-              {Array.from({ length: 31 }, (_, i) => (
+              {Array.from({ length: 25 }, (_, i) => (
                 <i
                   key={i}
                   className={
-                    i <= Math.ceil(seconds / 60)
+                    i <= Math.ceil(seconds / 300)
                       ? seconds < 300
                         ? 'signal'
                         : 'remaining'
@@ -810,9 +963,10 @@ function ReadyView({
             </div>
             <div className="ruler-labels">
               <span>0</span>
-              <span>10</span>
-              <span>20</span>
-              <span>30 MIN</span>
+              <span>30</span>
+              <span>60</span>
+              <span>90</span>
+              <span>120 MIN</span>
             </div>
             <div className="ruler-time">
               <strong>
@@ -1065,7 +1219,7 @@ function Receiver({
             </h1>
             <p role="status">
               {screen === 'expired'
-                ? 'Access expires 30 minutes after a transfer becomes ready.'
+                ? 'Access expires 2 hours after a transfer becomes ready.'
                 : `No active transfer for ${code || 'this code'}. This is a simulated result; no lookup request was sent.`}
             </p>
             <p className="prototype-tag">

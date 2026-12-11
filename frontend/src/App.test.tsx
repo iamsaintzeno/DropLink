@@ -27,7 +27,7 @@ describe('DropLink visual prototype', () => {
       name: /Your files\. Either way\./,
     });
     expect(headline.textContent).toContain('Phone ↔ Computer.');
-    expect(headline.textContent).toContain('Access expires in 30 minutes.');
+    expect(headline.textContent).toContain('Access expires in 2 hours.');
     expect(
       screen.getByText(/Nothing is uploaded in this prototype/),
     ).toBeTruthy();
