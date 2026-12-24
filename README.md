@@ -1,71 +1,106 @@
 # DropLink
 
-Temporary PC-to-phone file sharing without accounts. Select files on a PC, get a QR code and short code, then open the transfer on a phone and download the files before expiry.
+**Drop files on one device. Pick them up on another.**
 
-> **Project status:** Phase 3 database and private-Storage foundations are
-> implemented locally. Unit tests pass; migrations and provider behavior have not
-> been verified against the hosted development project. Transfer endpoints,
-> frontend/API integration, and deployment are not implemented.
+DropLink is a browser-based, temporary file-sharing application designed for transferring files between a PC and a phone without creating an account, installing an app, or joining the same Wi-Fi network.
 
-## Product goals
+The goal is a simple, reliable exchange: upload files, share a short code or QR code, and download them before the transfer expires.
 
-- No account or app installation required for the basic flow.
-- Cross-network transfer using a cloud relay, not a same-Wi-Fi-only assumption.
-- Multiple-file upload and mobile-first download page.
-- Short-lived transfers with server-enforced expiry and deletion.
-- Distinctive, carefully engineered UI with honest progress and real states.
-- Privacy-conscious defaults and verifiable behavior.
+> **Development status:** MVP in progress. The frontend prototype, database foundation, Storage helpers, cleanup lifecycle and local download architecture benchmarks are implemented. The FastAPI entry point currently exposes only `GET /healthz`. Hosted foundation verification, live transfer APIs, frontend integration and public release are pending.
 
-## Current status
+## How it works
 
-- [x] Stack decision approved (2026-10-25)
-- [x] Repository scaffold created
-- [x] Local frontend starts
-- [x] Local API starts
-- [x] Phase 3 schema, repositories, cleanup worker, and Storage helpers implemented
-- [ ] Database migrations apply
-- [ ] Hosted Storage integration and signed-URL deletion behavior verified
-- [ ] Create transfer works end-to-end
-- [ ] Phone download works end-to-end
-- [ ] Expiry and delete verified
-- [ ] Deployment limits and costs reviewed
-- [ ] Production deployment manually verified
+1. **Send:** Select up to 10 files on the sending device.
+2. **Upload:** DropLink validates the transfer and allows the browser to upload directly to private cloud Storage.
+3. **Share:** Once the upload is verified, a six-character code and QR code identify the active transfer.
+4. **Receive:** Open DropLink on another device, enter the code or scan the QR code, and download the files.
+5. **Expire:** The transfer becomes unavailable after two hours or when the sender cancels it. Cleanup removes the stored objects and verifies their absence.
 
-Private planning and agent-guidance documents are maintained separately and are
-intentionally not included in this repository.
+This is the intended MVP experience; the full flow is not yet deployed.
 
-## Stack (Approved 2026-10-25)
+## MVP scope
 
-- **Frontend:** React + Vite + TypeScript (hosted on Render Static Site)
-- **Backend:** Python + FastAPI (hosted on Render Free Web Service)
-- **Database:** Supabase PostgreSQL Free (metadata)
-- **File Storage:** Private Supabase Storage (browser-direct uploads via signed URLs)
-- **Budget:** Strictly ₹0, no payment method required, no paid upgrades or add-ons
+| Capability | Design |
+| --- | --- |
+| Account or app installation | Not required |
+| Devices | Modern desktop and mobile browsers |
+| Network | Internet access; devices need not share Wi-Fi |
+| Transfer limit | 1–10 files, up to 50 MiB (52,428,800 bytes) per file and per transfer in the current implementation |
+| Sharing | Six-character code and QR code |
+| Transfer lifetime | 120 minutes from successful activation |
+| Downloads | Direct from private Storage using short-lived signed URLs |
+| Cancellation | Sender-only authorization; blocks new downloads and queues cleanup |
+| Infrastructure | ₹0 target, subject to verified free-tier quotas |
+
+DropLink is intentionally designed for short-lived handoffs rather than permanent cloud file libraries. It is not a peer-to-peer service, an end-to-end encrypted messenger, or a substitute for long-term backup.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    S[Sender browser] -->|Create and activate transfer| API[FastAPI]
+    R[Receiver browser] -->|Resolve code and authorize download| API
+    API <-->|Metadata and lifecycle| DB[(PostgreSQL)]
+    API -->|Request signed URLs and cleanup| ST[(Private Supabase Storage)]
+    S -->|Direct file upload| ST
+    ST -->|Direct file download| R
+    W[Cleanup worker] --> DB
+    W --> ST
+```
+
+In the V1 design, FastAPI is the **control plane**: it validates requests, manages transfer metadata, and decides when access is permitted. Supabase Storage is the **data plane**: browsers send and receive file bytes directly. PostgreSQL stores metadata, expiry, code claims and durable cleanup jobs, not the file payloads.
+
+**Candidate A** is the V1 direction, pending hosted acceptance. **Candidate B**, which streams files through FastAPI, remains a benchmark reference. **Candidate C**, which explored custom JWT-based Storage authorization, is shelved for V1.
+
+## Technology stack
+
+| Layer | Technology | Role |
+| --- | --- | --- |
+| Frontend | React, TypeScript, Vite | Responsive sender and receiver experience |
+| Backend | Python, FastAPI | Validation, authorization, transfer APIs |
+| Database | Supabase PostgreSQL, psycopg | Transactional metadata and lifecycle state |
+| Object Storage | Private Supabase Storage | Direct file uploads and downloads |
+| Testing | Vitest, Testing Library, pytest, Ruff | Frontend and backend verification |
+| Planned hosting | Render Static Site and Render Free Web Service | Frontend and API hosting |
+
+The deployment target is a strictly ₹0 MVP. Verify the effective free-tier upload cap in development before signing off on the 50 MiB boundary. Hosting quotas and unattended cleanup during inactivity must be verified before launch.
 
 ## Repository layout
 
 ```text
-droplink/
+DropLink/
 ├── README.md
-├── .gitignore
 ├── .env.example
-├── frontend/       # React + Vite + TypeScript
+├── frontend/
+│   ├── src/                    # React prototype and styles
+│   └── package.json
 └── backend/
-    ├── app/        # FastAPI, repositories, cleanup, Storage helpers
-    ├── migrations/ # Versioned PostgreSQL SQL
-    └── tests/
+    ├── app/
+    │   ├── main.py             # API entry point and lifecycle
+    │   ├── config.py           # Runtime configuration
+    │   ├── database.py         # PostgreSQL connections
+    │   ├── repositories.py     # Transfer and cleanup persistence
+    │   ├── transfers.py        # Transfer service foundations
+    │   ├── storage/            # Storage adapter and object keys
+    │   └── cleanup/            # Cleanup service and worker
+    ├── migrations/             # Versioned PostgreSQL migrations
+    ├── benchmarks/             # Isolated architecture experiments
+    ├── tests/                  # Backend tests
+    └── pyproject.toml
 ```
 
-## Local development
+## Getting started locally
 
-The frontend remains a local prototype. The backend can run without provider
-configuration; in that case its cleanup worker is disabled and `/healthz` remains a
-process-level liveness check, not a database or Storage readiness check. Phase 3
-does not add transfer endpoints or connect the frontend to the API.
+Prerequisites: **Node.js 20.19+**, **Python 3.11+**, Git, and PowerShell (commands below are for Windows). Provider credentials are not required to view the frontend prototype or run default backend tests.
+
+```powershell
+git clone https://github.com/iamsaintzeno/DropLink.git
+cd DropLink
+```
 
 ### Frontend
 
-Requires Node.js 20.19 or newer.
+From the repository root:
 
 ```powershell
 cd frontend
@@ -73,7 +108,44 @@ npm ci
 npm run dev
 ```
 
-Run the frontend checks from `frontend/`:
+Open the local URL printed by Vite. The current frontend is a visual prototype, not a completed live transfer client.
+
+### Backend
+
+From the repository root in a separate terminal:
+
+```powershell
+cd backend
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Visit `http://127.0.0.1:8000/healthz`. A successful response is `{"status":"ok"}`; this checks process liveness, not database or Storage readiness. Without provider configuration the cleanup worker is disabled.
+
+### Optional development provider setup
+
+Copy the root `.env.example` to an ignored `.env`. Use an approved, isolated development project for hosted work. Configure the Supabase Session Pooler runtime connection, the private `droplink-files` bucket and backend-only service-role credentials. Set `FRONTEND_ORIGIN` and `VITE_API_BASE_URL` to your actual local origins.
+
+From `backend/`, set the approved `MIGRATIONS_DATABASE_URL` (prefer direct access when reachable) or `DATABASE_URL` in the process environment, then run:
+
+```powershell
+python -m app.migration_runner up
+```
+
+The migration runner uses checksums and transactions. Rollback (`python -m app.migration_runner down`) is explicit and refuses unsafe removal of DropLink data or a nonempty managed bucket. Do not run rollback against production.
+
+Start the configured backend from `backend/`:
+
+```powershell
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --env-file ..\.env
+```
+
+## Verification
+
+From `frontend/`:
 
 ```powershell
 npm run lint
@@ -82,78 +154,40 @@ npm test
 npm run build
 ```
 
-### Backend
-
-Requires Python 3.11 or newer. From the repository root, create and activate a
-virtual environment, then install the project and its development tools:
+From `backend/` with its virtual environment activated:
 
 ```powershell
-cd backend
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
-```
-
-Copy the root `.env.example` to `.env` and set backend values locally before enabling
-the cleanup worker. Use the Supabase Session Pooler for runtime `DATABASE_URL`;
-`SUPABASE_STORAGE_BUCKET` must be `droplink-files`. Keep the service-role key
-backend-only. Apply migrations explicitly from `backend/` using
-`MIGRATIONS_DATABASE_URL` (prefer a direct connection when reachable, otherwise a
-compatible Supabase connection) or `DATABASE_URL`. Set the chosen value in your
-PowerShell process before running:
-
-```powershell
-python -m app.migration_runner up
-```
-
-The migration runner uses versioned SQL, checksums, and a transaction. Rollback is
-explicit and refuses to remove DropLink data or a managed bucket containing objects:
-
-```powershell
-python -m app.migration_runner down
-```
-
-Start the local API from `backend/`, loading the root `.env` if used:
-
-```powershell
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --env-file ..\.env
-```
-
-In another terminal, run the backend checks from `backend/`:
-
-```powershell
+$env:DROPLINK_RUN_SUPABASE_INTEGRATION = '0'
+$env:DROPLINK_RUN_HOSTED_BENCHMARK_TESTS = '0'
 python -m ruff check .
 python -m ruff format --check .
 python -m pytest
+python -m pytest benchmarks/download_architecture/tests
 ```
 
-The default test run needs no Supabase credentials. Hosted integration tests are
-opt-in and restricted by checks to the separately hosted `droplink-dev` project.
-Set `DROPLINK_RUN_SUPABASE_INTEGRATION=1` and provide
-`DROPLINK_TEST_PROJECT_NAME`, `DROPLINK_TEST_PROJECT_REF`,
-`DROPLINK_TEST_DATABASE_URL`, `DROPLINK_TEST_SUPABASE_URL`,
-`DROPLINK_TEST_SERVICE_ROLE_KEY`, and `DROPLINK_TEST_STORAGE_BUCKET` in the local
-test process. Set `DROPLINK_TEST_ALLOW_EMPTY_ROLLBACK=1` only to exercise rollback;
-that test skips if the development schema or bucket is nonempty. Never use
-production credentials for these tests.
+Default backend tests are local. Hosted tests require explicit approval, opt-in and a verified disposable development project. See the [download architecture benchmark](backend/benchmarks/download_architecture/README.md) for the separate benchmark workflow.
 
-The liveness endpoint is `http://127.0.0.1:8000/healthz` and returns
-`{"status":"ok"}`.
+For the hosted foundation integration suite, set `DROPLINK_RUN_SUPABASE_INTEGRATION=1` and supply `DROPLINK_TEST_PROJECT_NAME`, `DROPLINK_TEST_PROJECT_REF`, `DROPLINK_TEST_DATABASE_URL`, `DROPLINK_TEST_SUPABASE_URL`, `DROPLINK_TEST_SERVICE_ROLE_KEY` and `DROPLINK_TEST_STORAGE_BUCKET`. Enable `DROPLINK_TEST_ALLOW_EMPTY_ROLLBACK=1` only with explicit approval on an empty development schema and bucket. Never use production credentials.
 
-## Security and privacy
+## Planned security and lifecycle
 
-Do not commit secrets. Do not store file bytes in the metadata database. Do not expose permanent public object URLs. Enforce expiry at request time, not only through cleanup. Never claim guaranteed permanent deletion without provider evidence.
+- Objects are private; only authorized, short-lived access URLs are issued.
+- Transfer availability is checked server-side before metadata or new download authorization is returned.
+- A previously issued signed download URL may remain usable for up to five minutes from issuance. An in-progress download may finish; saved copies cannot be recalled.
+- Cleanup retries physical deletion and independently verifies object absence. The code remains reserved through final verification and a 60-minute cooldown. Unattended cleanup during hosting inactivity is a launch requirement.
+- Do not commit or log database credentials, service keys, creator tokens or signed URLs.
+- Never describe the service as anonymous, end-to-end encrypted or guaranteed permanently deleted.
 
-## Contribution/agent rule
+## Roadmap
 
-Only one agent owns implementation files at a time. Every completed task must include:
-1. summary of changed files,
-2. exact commands run,
-3. real output and test results,
-4. acceptance criteria status,
-5. known limitations,
-6. a clear stop for user review.
+- [x] Repository scaffold and responsive frontend prototype
+- [x] PostgreSQL migrations, lifecycle repositories and Storage helpers
+- [x] Local download-architecture benchmarks and measurement tooling
+- [ ] Phase 3 hosted foundation and Candidate A verification
+- [ ] Sender upload and verified activation in the existing UI
+- [ ] Receiver lookup, direct download and sender cancellation in the existing UI
+- [ ] Security, quotas, unattended cleanup and cross-device verification before a controlled beta
 
-Before moving to another implementation phase, report changed files, actual
-verification results, and known limitations, then wait for review.
+## Development approach
+
+Build and verify one working vertical slice at a time. Keep benchmark experiments separate from production code, preserve existing working features, report actual test results and review each milestone before moving on. Private planning and agent-guidance documents are maintained separately from the public README.

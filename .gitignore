@@ -5,6 +5,11 @@ MASTER_PLAN.md
 docs/
 prompts/
 DEBUG_LOG.md
+/backend/benchmarks/download_architecture/PHASE3_ACCEPTANCE.md
+
+# Retired local experiment and its downloaded fixture copies
+/backend/benchmarks/candidate_c/
+/backend/backend/benchmarks/candidate_c/
 
 # Local environment and secrets
 .env

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +19,7 @@ from app.config import Settings
 from app.database import Database
 from app.migration_runner import run as run_migrations
 from app.repositories import (
+    MAX_FILE_BYTES,
     CodeCollision,
     FileMetadata,
     activate_transfer,
@@ -1364,3 +1366,115 @@ def test_deleted_object_is_not_retrievable_through_issued_signed_url(
         elif object_key is not None:
             storage.delete_object_confirmed(dev_project.bucket, object_key)
         storage.close()
+
+
+def test_candidate_a_direct_storage(dev_project: DevProject) -> None:
+    """Verify one maximum-size round trip and a small link-lifecycle fixture."""
+    if os.getenv("DROPLINK_TEST_DIRECT_A_REF") != dev_project.project_ref:
+        pytest.skip("Requires separate confirmation of the disposable project ref")
+    origin = f"https://{dev_project.project_ref}.supabase.co"
+    if (
+        dev_project.project_ref == "sxzqmusarfalwfmpddgg"
+        or dev_project.supabase_url != origin
+    ):
+        pytest.fail("Unexpected Candidate A target")
+
+    storage = SupabaseStorage(
+        origin,
+        dev_project.service_role_key,
+        dev_project.bucket,
+        client=httpx.Client(timeout=httpx.Timeout(15.0, connect=5.0), trust_env=False),
+    )
+    prefix = f"phase3/{uuid4().hex}/"
+    small, large = prefix + "small.bin", prefix + "max.bin"
+    small_size = 4096
+    attempted_keys: list[str] = []
+
+    def check(status: int, allowed: tuple[int, ...], stage: str) -> None:
+        if status not in allowed:
+            pytest.fail(f"{stage}: unexpected HTTP {status}", pytrace=False)
+
+    def denied(url: str, stage: str) -> None:
+        with httpx.stream("GET", url, timeout=30, trust_env=False) as response:
+            check(response.status_code, (400, 401, 403, 404), stage)
+
+    def upload_fixture(key: str, size: int) -> bytes:
+        if storage.object_exists(dev_project.bucket, key):
+            pytest.fail("Unexpected existing fixture", pytrace=False)
+        payload = os.urandom(size)
+        upload = storage.create_signed_upload_url(key)
+        # A timeout can leave an object even without a successful response.
+        attempted_keys.append(key)
+        result = httpx.put(
+            upload.url,
+            content=payload,
+            headers={"Content-Type": "application/octet-stream"},
+            timeout=600,
+            trust_env=False,
+        )
+        check(result.status_code, (200, 201), "upload")
+        return hashlib.sha256(payload).digest()
+
+    def download(url: str, size: int, expected_digest: bytes) -> None:
+        with httpx.stream(
+            "GET",
+            url,
+            headers={"Accept-Encoding": "identity"},
+            timeout=45,
+            trust_env=False,
+        ) as response:
+            check(response.status_code, (200,), "download")
+            digest, received = hashlib.sha256(), 0
+            for chunk in response.iter_raw(chunk_size=65_536):
+                received += len(chunk)
+                if received > size:
+                    pytest.fail("Oversized body", pytrace=False)
+                digest.update(chunk)
+            if received != size or digest.digest() != expected_digest:
+                pytest.fail("Payload size or SHA-256 mismatch", pytrace=False)
+
+    try:
+        small_digest = upload_fixture(small, small_size)
+        denied(
+            f"{origin}/storage/v1/object/public/{dev_project.bucket}/{small}",
+            "public access",
+        )
+        warm = storage.create_signed_download_url(small, 45)
+        cold = storage.create_signed_download_url(small, 47)
+        if (warm.expires_in_seconds, cold.expires_in_seconds) != (15, 17):
+            pytest.fail("Incorrect short lifetimes")
+        if warm.url == cold.url:
+            pytest.fail("Expected distinct warm and unused signed URLs")
+        probe_at = time.monotonic() + 22
+        download(warm.url, small_size, small_digest)
+        time.sleep(max(0, probe_at - time.monotonic()))
+        denied(warm.url, "expired warm")
+        denied(cold.url, "expired unused")
+        if not storage.object_exists(dev_project.bucket, small):
+            pytest.fail("Missing object invalidates expiry evidence", pytrace=False)
+
+        large_digest = upload_fixture(large, MAX_FILE_BYTES)
+        maximum = storage.create_signed_download_url(large, 7200)
+        if maximum.expires_in_seconds != 300:
+            pytest.fail("Incorrect maximum lifetime")
+        denied(
+            str(
+                httpx.URL(maximum.url).copy_with(
+                    path=urlparse(maximum.url).path.replace("/max.bin", "/small.bin")
+                )
+            ),
+            "path",
+        )
+        download(maximum.url, MAX_FILE_BYTES, large_digest)
+    except Exception as exc:
+        pytest.fail(f"Direct check failed ({type(exc).__name__})", pytrace=False)
+    finally:
+        failed = False
+        for key in attempted_keys:
+            try:
+                storage.delete_object_confirmed(dev_project.bucket, key)
+            except Exception:
+                failed = True
+        storage.close()
+        if failed:
+            pytest.fail("Inspect phase3 prefix for unresolved cleanup", pytrace=False)

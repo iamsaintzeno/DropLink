@@ -1,5 +1,10 @@
 # DropLink download architecture benchmark
 
+> **V1 direction, 2026-12-16.** Candidate A is preferred, pending hosted
+> acceptance. B remains a reference. C is shelved for V1.
+> See the [V1 selection record](V1_SELECTION.md) for the remaining acceptance
+> gates. The detailed hosted runbook lives in the private project notes.
+
 This package is isolated from `app.main`; it adds no production download route,
 does not start the cleanup worker, and does not change the direct-upload flow.
 The local benchmark remains generated/mock-only. Hosted adapters and tests are
