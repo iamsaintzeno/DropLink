@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
@@ -14,22 +20,44 @@ afterEach(() => {
     configurable: true,
     value: 1024,
   });
+  localStorage.clear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe('DropLink visual prototype', () => {
+  it('defaults to dark without saving a preference before the user chooses', () => {
+    route('/send');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(localStorage.getItem('droplink-theme')).toBeNull();
+  });
+
+  it('restores an explicit light theme on another route', () => {
+    const sender = route('/send');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Switch to light theme' }),
+    );
+    expect(localStorage.getItem('droplink-theme')).toBe('light');
+    sender.unmount();
+
+    route('/receive');
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(
+      screen.getByRole('button', { name: 'Switch to dark theme' }),
+    ).toBeTruthy();
+  });
+
   it('shows the sender and its prototype state rail', () => {
     route('/send');
+    expect(screen.getByRole('heading', { name: 'PC ⇄ PHONE' })).toBeTruthy();
     expect(
-      screen.getByRole('heading', { name: /Your files\. Either way\./ }),
+      screen.getByText(/Up to 10 files · 50 MiB total · 2-hour expiry/),
     ).toBeTruthy();
-    const headline = screen.getByRole('heading', {
-      name: /Your files\. Either way\./,
-    });
-    expect(headline.textContent).toContain('Phone ↔ Computer.');
-    expect(headline.textContent).toContain('Access expires in 2 hours.');
     expect(
-      screen.getByText(/Nothing is uploaded in this prototype/),
+      screen.getByText(/Prototype · Files stay in this browser/),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: 'How DropLink works' }),
     ).toBeTruthy();
     expect(
       screen.getByRole('navigation', { name: 'Prototype state controls' }),
@@ -38,14 +66,10 @@ describe('DropLink visual prototype', () => {
       screen.getByRole('navigation', { name: 'Transfer mode' }),
     ).toBeTruthy();
     expect(
-      screen
-        .getByRole('link', { name: /SEND PC → PHONE/ })
-        .getAttribute('aria-current'),
+      screen.getByRole('link', { name: 'Send' }).getAttribute('aria-current'),
     ).toBe('page');
     expect(
-      screen
-        .getByRole('link', { name: /RECEIVE PHONE → PC/ })
-        .getAttribute('href'),
+      screen.getByRole('link', { name: 'Receive' }).getAttribute('href'),
     ).toBe('/receive');
   });
 
@@ -62,7 +86,7 @@ describe('DropLink visual prototype', () => {
     );
   });
 
-  it('enforces the 10-file and 50 MB aggregate sender limits', () => {
+  it('enforces the 10-file and 50 MiB aggregate sender limits', () => {
     route('/send');
     const picker = document.querySelector('input[type="file"]')!;
     const ten = Array.from(
@@ -75,7 +99,7 @@ describe('DropLink visual prototype', () => {
     });
     expect(screen.getByText('Link is full. 10 of 10 files.')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Empty' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear files' }));
     const almostFull = new File(['x'], 'almost-full.bin');
     Object.defineProperty(almostFull, 'size', { value: 50 * 1024 * 1024 - 1 });
     const exactLimitByte = new File(['x'], 'last-byte.txt');
@@ -84,9 +108,9 @@ describe('DropLink visual prototype', () => {
       target: { files: [almostFull, exactLimitByte, overLimitByte] },
     });
     expect(
-      screen.getAllByText(/Would exceed 50 MB total/).length,
+      screen.getAllByText(/Would exceed 50 MiB total/).length,
     ).toBeGreaterThan(0);
-    expect(screen.getByText(/50 MB · 0 B LEFT/)).toBeTruthy();
+    expect(screen.getByText(/50 MiB · 0 B LEFT/)).toBeTruthy();
   });
 
   it('shows sample receiver for SAMPLE and a distinct simulated Not Found state', () => {
@@ -107,7 +131,7 @@ describe('DropLink visual prototype', () => {
     route('/receive');
     expect(
       screen
-        .getByRole('link', { name: /RECEIVE PHONE → PC/ })
+        .getByRole('link', { name: 'Receive' })
         .getAttribute('aria-current'),
     ).toBe('page');
     const input = screen.getByRole('textbox', {
@@ -188,21 +212,13 @@ describe('DropLink visual prototype', () => {
         value: width,
       });
       const sender = route('/send');
-      expect(
-        screen.getByRole('link', { name: /SEND PC → PHONE/ }),
-      ).toBeTruthy();
-      expect(
-        screen.getByRole('link', { name: /RECEIVE PHONE → PC/ }),
-      ).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Send' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Receive' })).toBeTruthy();
       sender.unmount();
 
       const receiver = route('/receive');
-      expect(
-        screen.getByRole('link', { name: /SEND PC → PHONE/ }),
-      ).toBeTruthy();
-      expect(
-        screen.getByRole('link', { name: /RECEIVE PHONE → PC/ }),
-      ).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Send' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Receive' })).toBeTruthy();
       receiver.unmount();
     }
   });
@@ -239,7 +255,7 @@ describe('DropLink visual prototype', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     route('/t/SAMPLE');
-    expect(screen.getByRole('list').querySelectorAll('li')).toHaveLength(4);
+    expect(screen.getByRole('main').querySelectorAll('li')).toHaveLength(4);
     fireEvent.click(
       screen.getByRole('button', { name: 'Download sample-01.pdf' }),
     );
@@ -259,5 +275,86 @@ describe('DropLink visual prototype', () => {
     expect(screen.getByRole('status').textContent).toBe(
       "0 isn't used in codes.",
     );
+  });
+});
+
+describe('prototype transfer expiry', () => {
+  const now = Date.UTC(2026, 0, 1);
+  const expiry = now + 1100 + 120 * 60 * 1000;
+
+  function activate() {
+    vi.stubGlobal('scrollTo', vi.fn());
+    vi.useFakeTimers({ now });
+    const sender = route('/send');
+    const picker = document.querySelector('input[type="file"]')!;
+    fireEvent.change(picker, {
+      target: { files: [new File(['x'], 'notes.txt')] },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: /create sample link/i }),
+    );
+    act(() => vi.advanceTimersByTime(1100));
+    return sender;
+  }
+
+  it('starts the full two-hour countdown at activation', () => {
+    activate();
+    expect(screen.getByText('02:00:00')).toBeTruthy();
+    expect(screen.getByText('120 min')).toBeTruthy();
+  });
+
+  it('keeps the sender and code-entry receiver on the same deadline after refresh', () => {
+    const sender = activate();
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.getByText('01:59:00')).toBeTruthy();
+    sender.unmount();
+
+    const refreshedSender = route('/send');
+    expect(screen.getByText('01:59:00')).toBeTruthy();
+    refreshedSender.unmount();
+
+    const receiver = route('/receive');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Six-character transfer code' }),
+      {
+        target: { value: 'SAMPLE' },
+      },
+    );
+    expect(screen.getByText('01:59:00')).toBeTruthy();
+    const sharedPath = window.location.pathname + window.location.search;
+    receiver.unmount();
+
+    act(() => vi.advanceTimersByTime(60_000));
+    localStorage.clear();
+    route(sharedPath);
+    expect(screen.getByText('01:58:00')).toBeTruthy();
+  });
+
+  it('expires both views at the same absolute timestamp without renewing on reload', () => {
+    const sender = activate();
+    vi.setSystemTime(expiry - 1000);
+    const receiver = route(`/t/SAMPLE?previewExpiresAt=${expiry}`);
+    expect(screen.getByText('00:00:01')).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(
+      screen.getAllByRole('heading', { name: 'This link has closed.' }),
+    ).toHaveLength(2);
+    receiver.unmount();
+    sender.unmount();
+
+    route('/t/SAMPLE');
+    expect(
+      screen.getByRole('heading', { name: 'This link has closed.' }),
+    ).toBeTruthy();
+  });
+
+  it('reopens the standalone example without starting a new timer', () => {
+    vi.useFakeTimers({ now });
+    const receiver = route('/t/SAMPLE');
+    expect(screen.getByText('02:00:00')).toBeTruthy();
+    receiver.unmount();
+    act(() => vi.advanceTimersByTime(60_000));
+    route('/t/SAMPLE');
+    expect(screen.getByText('01:59:00')).toBeTruthy();
   });
 });
