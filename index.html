@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta
+      name="description"
+      content="DropLink prototype for temporary file transfers between computers and phones."
+    />
+    <title>DropLink</title>
+    <script>
+      try {
+        if (localStorage.getItem('droplink-theme') === 'light') {
+          document.documentElement.dataset.theme = 'light';
+        }
+      } catch {
+        // Dark remains the default when browser storage is unavailable.
+      }
+    </script>
+    <style>
+      html {
+        color-scheme: dark;
+        background: #09090d;
+      }
+      html[data-theme='light'] {
+        color-scheme: light;
+        background: #f8f7fc;
+      }
+    </style>
+    <script type="module" crossorigin src="/DropLink/assets/index-CS65_Rfd.js"></script>
+    <link rel="stylesheet" crossorigin href="/DropLink/assets/index-Y0Irm8z2.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
